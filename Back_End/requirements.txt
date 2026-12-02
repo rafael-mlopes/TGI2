@@ -1,0 +1,6 @@
+Flask
+waitress
+flasgger
+Flask-Cors
+paho-mqtt>=2.0.0
+mysql-connector-python

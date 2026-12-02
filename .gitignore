@@ -2,6 +2,7 @@
 logs/
 *.log
 *.txt
+!requirements.txt
 
 # Ignorar caches do Python
 __pycache__/
