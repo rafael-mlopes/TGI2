@@ -92,8 +92,10 @@ class GerenciadorBanco:
         self.fMochilaThread.fUsosDB = 0
     
     def verificaSemaforo(self, nTempoSemaforo: int, nDirProjeto: str) -> bool:
+        cCursor = None
         try:
-            cConexao = self.obterConexao()            
+            cConexao = self.obterConexao()
+            cConexao.commit()
             cCursor = cConexao.cursor()
             
             cNomeProjLim = self.fNomeProjeto[:50]
@@ -152,20 +154,22 @@ class GerenciadorBanco:
                         cSqlSuicidio = "UPDATE CLP_MSEMAF SET DTFIM = %s WHERE QUEMINI = %s AND INTRDM = %s"
                         cCursor.execute(cSqlSuicidio, (cDtFim, cNomeProjLim, self.fChaveInt))
                         cConexao.commit()
-                        cCursor.close()
                         return False
                     else:
                         self.printLog("Semáforo travado com sucesso!")
-                        cCursor.close()
                         return True
-            cCursor.close()
             return False 
         except Exception as e:
             self.printLog(f"** Erro no controle do Semáforo: {e}")
             self.fecharConexao()
             return False
+        finally:
+            if cCursor:
+                try: cCursor.close()
+                except Exception: pass
  
     def liberarSemaforo(self) -> None:
+        cCursor = None
         try:
             self.fecharConexao()
             cConexao = self.obterConexao()
@@ -175,12 +179,16 @@ class GerenciadorBanco:
             cCursor.execute(cSqlLiberar, (cDtFim, self.fNomeProjeto[:50], self.fChaveInt))
             cConexao.commit()
             self.printLog("Semáforo liberado com sucesso.")
-            cCursor.close()
         except Exception:    
-            pass   
+            pass
+        finally:
+            if cCursor:
+                try: cCursor.close()
+                except Exception: pass
         
     def registraLog(self, nCodStr: str, nTplogStr: str, nObsLog: str, nTpLog: int, nDti: datetime ) -> None:    
         cConexaoLog = None
+        cCursorLog = None
         try:
             cConexaoLog = self.obterConexao()
             cCursorLog = cConexaoLog.cursor() 
@@ -188,7 +196,6 @@ class GerenciadorBanco:
             cSqlLog = "INSERT INTO CLP_MLOG (CODSTR, DTI, USUDB, TPLOG, TPLOGSTR, TABELA, PROCESSO, DESCRICAO, OBSLOG) VALUES (%s, %s, %s, %s, %s, '', '', '', %s)"
             cCursorLog.execute(cSqlLog, (nCodStr, nDti, self.fUsuarioBanco, nTpLog, nTplogStr, nObsLog))
             cConexaoLog.commit()
-            cCursorLog.close()
         
         except Exception as erro_fatal:
             self.printLog(f"** ERRO FATAL AO GRAVAR LOG: {erro_fatal}")
@@ -198,9 +205,14 @@ class GerenciadorBanco:
                 except Exception:
                     pass    
             self.fecharConexao()
+        finally:
+            if cCursorLog:
+                try: cCursorLog.close()
+                except Exception: pass
     
     def insertTblRec(self, nCodstr: str, nTopicoFinal: str, nTopicoMsg: str, nJsonRecebido: str, nIdMsg: int, nDti: datetime, nSeqTarefa: int, nDeletar: bool = False, nLogDetalhado: bool = False) -> None:
-        cConexao = None        
+        cConexao = None
+        cCursor = None
         try:
             cConexao = self.obterConexao()
             cCursor = cConexao.cursor()
@@ -223,15 +235,20 @@ class GerenciadorBanco:
                 self.printLog(f"Sucesso: Tópico '{nTopicoMsg}' inserido.")
             
             if nDeletar:
-                cSqlDeletePai = "DELETE FROM CLP_MMSGREC WHERE CODSTR IN (SELECT CODSTR FROM CLP_MMSGRECL)"
                 cSqlDeleteFilho = "DELETE FROM CLP_MMSGRECT WHERE CODSTR IN (SELECT CODSTR FROM CLP_MMSGRECL)"
+                cSqlDeletePai = "DELETE FROM CLP_MMSGREC WHERE CODSTR IN (SELECT CODSTR FROM CLP_MMSGRECL)"
+                cSqlDeleteLidas = """
+                    DELETE FROM CLP_MMSGRECL
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM CLP_MMSGREC WHERE CLP_MMSGREC.CODSTR = CLP_MMSGRECL.CODSTR
+                    )
+                """
                 
                 cCursor.execute(cSqlDeleteFilho)
                 cCursor.execute(cSqlDeletePai)
+                cCursor.execute(cSqlDeleteLidas)
                 cConexao.commit()
-                self.printLog("Delete concluído com sucesso.")
-                
-            cCursor.close()
+                self.printLog("Delete de limpeza (REC, RECT e RECL) concluído com sucesso.")
                                                                                                             
         except Exception as e:
             self.printLog(f"** Erro ao conectar ou inserir no MySQL: {e}")
@@ -241,10 +258,15 @@ class GerenciadorBanco:
                 except Exception:
                     pass
             self.fecharConexao()
-            self.registraLog(nCodstr, "** ERRO SQL", str(e), 9, nDti)        
+            self.registraLog(nCodstr, "** ERRO SQL", str(e), 9, nDti)
+        finally:
+            if cCursor:
+                try: cCursor.close()
+                except Exception: pass
             
     def buscarMensagensPendentes(self) -> list:
         cConexao = None
+        cCursor = None
         cListaMensagens = []
         try:
             cConexao = self.obterConexao()
@@ -271,12 +293,11 @@ class GerenciadorBanco:
                     cTopicoCompleto = reg[1]
                     
                     cCursor.execute(cSqlBuscaDetalhe, (cCodstr,))
-                    cResultadoMemo = cCursor.fetchone()
+                    cResultadosMemo = cCursor.fetchall()
                     
-                    cJsonPayload = cResultadoMemo[0] if cResultadoMemo else ""
+                    cJsonPayload = cResultadosMemo[0][0] if cResultadosMemo else ""
                     cListaMensagens.append((cCodstr, cTopicoCompleto, cJsonPayload))
             
-            cCursor.close()
             return cListaMensagens
             
         except Exception as e:
@@ -286,13 +307,19 @@ class GerenciadorBanco:
             self.registraLog(cCodstrLog, "** ERRO SQL ENVIO", f"Falha no SELECT de busca de mensagens pendentes: {e}", 9, cDtLog)
             self.fecharConexao()
             return None
+        finally:
+            if cCursor:
+                try: cCursor.close()
+                except Exception: pass
         
-    def verificaMaquinasAtivas(self) -> set:
+    def verificaMaquinasAtivas(self, nLogar: bool = True):
         cConexao = None
+        cCursor = None
         cMaquinasAtivas = set()
         
         try:
             cConexao = self.obterConexao()
+            cConexao.commit()
             cCursor = cConexao.cursor()
             
             cSql = "SELECT MAQUINA FROM CLP_CEQP WHERE ATIVO = 'S'"
@@ -301,23 +328,27 @@ class GerenciadorBanco:
             
             for reg in cRegistros:
                 cMaquinasAtivas.add(str(reg[0]))
-                
-            cCursor.close()
             
-            if len(cMaquinasAtivas) > 0:
-                cListaFormatada = ", ".join(sorted(cMaquinasAtivas))
-                self.printLog(f"Cache de Máquinas atualizado: {len(cMaquinasAtivas)} carregadas na memória. [IDs: {cListaFormatada}]")
-            else:
-                self.printLog("AVISO: Cache atualizado, mas NENHUMA máquina ativa foi encontrada no banco!")    
+            if nLogar:
+                if len(cMaquinasAtivas) > 0:
+                    cListaFormatada = ", ".join(sorted(cMaquinasAtivas, key=lambda x: int(x) if x.isdigit() else x))
+                    self.printLog(f"Cache de Máquinas atualizado: {len(cMaquinasAtivas)} carregadas na memória. [IDs: {cListaFormatada}]")
+                else:
+                    self.printLog("AVISO: Cache atualizado, mas NENHUMA máquina ativa foi encontrada no banco!")    
             return cMaquinasAtivas
         
         except Exception as e:
             self.printLog(f"** Erro SQL ao carregar máquinas ativas: {e}")
             self.fecharConexao()
-            return set()
+            return None
+        finally:
+            if cCursor:
+                try: cCursor.close()
+                except Exception: pass
         
     def marcarMensagemComoEnviada(self, cCodStr: str, cIdMsgMqtt: str) -> bool:
         cConexao = None
+        cCursor = None
         try:
             cConexao = self.obterConexao()
             cCursor = cConexao.cursor()
@@ -327,7 +358,6 @@ class GerenciadorBanco:
             cCursor.execute("UPDATE CLP_MMSGENVT SET IDMSGMQTT = %s WHERE CODSTR = %s", (cIdMsgMqtt, cCodStr))
             
             cConexao.commit()
-            cCursor.close()
             return True
         except Exception as e:
             self.printLog(f"** Erro SQL ao atualizar status de envio: {e}")
@@ -339,3 +369,7 @@ class GerenciadorBanco:
             self.registraLog(cCodStr, "** ERRO SQL ENVIO", f"MQTT enviou, mas falhou UPDATE no banco: {e}", 9, datetime.now())        
             self.fecharConexao()
             return False
+        finally:
+            if cCursor:
+                try: cCursor.close()
+                except Exception: pass

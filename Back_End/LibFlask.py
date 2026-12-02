@@ -23,6 +23,42 @@ fApontamentoAtual = {}
 
 app.json.sort_keys = False
 
+def inferirModoPorTelemetria(dadosMaq):
+    """Infere o modo de operação pela telemetria quando ainda não há apontamento registrado."""
+    if dadosMaq.get("MAQATIVA") != "S":
+        return 3
+    if dadosMaq.get("BTNCONTAGEM") == "N":
+        return 1
+    return 2
+
+def carregarApontamentosIniciais():
+    """Restaura da AG_MOCOR o último apontamento de cada máquina após reinício."""
+    if not fDbMqtt:
+        return
+    cCursor = None
+    try:
+        cConexao = fDbMqtt.obterConexao()
+        cConexao.commit()
+        cCursor = cConexao.cursor()
+        cSql = """
+            SELECT COALESCE(T.MAQUINA, M.SEQ_TAREFA) AS MAQUINA, M.CODTPOCOR
+            FROM AG_MOCOR M
+            LEFT JOIN AG_MTAR T ON M.SEQ_TAREFA = T.SEQ_TAREFA
+            ORDER BY M.INICIO ASC, M.SEQ_OCORRE ASC
+        """
+        cCursor.execute(cSql)
+        for maq, codOcor in cCursor.fetchall():
+            if maq is not None and codOcor in (1, 2, 3):
+                fApontamentoAtual[int(maq)] = int(codOcor)
+        if fApontamentoAtual:
+            fDbMqtt.printLog(f"Apontamentos restaurados da AG_MOCOR: {len(fApontamentoAtual)} máquina(s).")
+    except Exception as e:
+        fDbMqtt.printLog(f"Aviso ao restaurar apontamentos iniciais: {e}")
+    finally:
+        if cCursor:
+            try: cCursor.close()
+            except Exception: pass
+
 def verificarBancoAtivo():
     """Testa rapidamente se o banco MySQL está acessível para apontamentos."""
     if not fDbMqtt:
@@ -34,14 +70,14 @@ def verificarBancoAtivo():
             return False
         cCursor = cConexao.cursor()
         cCursor.execute("SELECT 1")
-        cCursor.fetchone()
+        cCursor.fetchall()
         return True
     except Exception:
         return False
     finally:
         if cCursor:
             try: cCursor.close()
-            except: pass
+            except Exception: pass
 
 @app.route('/api/estado-maquinas', methods=['GET'])
 def estado_maquinas():
@@ -56,12 +92,13 @@ def estado_maquinas():
         cBancoOk = verificarBancoAtivo()
         cListaMaquinas = []
 
-        for chave, dadosMaq in fCacheMemoria.items():
+        for dadosMaq in list(fCacheMemoria.values()):
             copiaMaq = dict(dadosMaq)
             idMaq = int(copiaMaq.get("MAQUINA", 0))
-            copiaMaq["APONTAMENTO_ATUAL"] = fApontamentoAtual.get(idMaq, 2)
+            copiaMaq["APONTAMENTO_ATUAL"] = fApontamentoAtual.get(idMaq, inferirModoPorTelemetria(copiaMaq))
             cListaMaquinas.append(copiaMaq)
 
+        cListaMaquinas.sort(key=lambda m: int(m.get("MAQUINA", 0)))
         cTotal = len(cListaMaquinas)
         
         return jsonify({
@@ -97,42 +134,57 @@ def consultarJob():
       - name: job
         in: query
         type: string
-        required: true
+        required: false
     """    
     cSeqTarefa = request.args.get('seqTarefa')
     cMaquina = request.args.get('maquina')
-    cJob = request.args.get('job', 0)
+    cJob = (request.args.get('job') or '').strip()
     
     if not cSeqTarefa or not cMaquina:
         return jsonify({"status": "erro", "mensagem": "Parâmetros obrigatórios ausentes."}), 400
     
     cBancoOk = verificarBancoAtivo()
-    cTmpJOB = f"{cSeqTarefa}|{cMaquina}|{cJob}"
-    
-    if cTmpJOB in fCacheMemoria:
-        dadosMaq = dict(fCacheMemoria[cTmpJOB])
-        dadosMaq["APONTAMENTO_ATUAL"] = fApontamentoAtual.get(int(cMaquina), 2)
+    cDadosCache = None
+
+    if cJob:
+        cTmpJOB = f"{cSeqTarefa}|{cMaquina}|{cJob}"
+        if cTmpJOB in fCacheMemoria:
+            cDadosCache = dict(fCacheMemoria[cTmpJOB])
+    else:
+        for item in list(fCacheMemoria.values()):
+            if str(item.get("SEQ_TAREFA")) == str(cSeqTarefa) and str(item.get("MAQUINA")) == str(cMaquina):
+                cDadosCache = dict(item)
+                break
+
+    if cDadosCache is not None:
+        cDadosCache["APONTAMENTO_ATUAL"] = fApontamentoAtual.get(int(cMaquina), inferirModoPorTelemetria(cDadosCache))
         return jsonify({
             "origem": "cache",
             "status": "sucesso",
             "bancoConectado": cBancoOk,
-            "dados": dadosMaq
+            "dados": cDadosCache
         }), 200        
     
     cConexao = None
     cCursor = None
     try:
         cConexao = fDbMqtt.obterConexao()
+        cConexao.commit()
         cCursor = cConexao.cursor()
         
-        cSql = "SELECT * FROM CLP_MACOMP WHERE SEQ_TAREFA = %s AND MAQUINA = %s AND IDJOB = %s"
-        cCursor.execute(cSql, (cSeqTarefa, cMaquina, cJob))        
-        cResultado = cCursor.fetchone()
+        if cJob:
+            cSql = "SELECT * FROM CLP_MACOMP WHERE SEQ_TAREFA = %s AND MAQUINA = %s AND IDJOB = %s"
+            cCursor.execute(cSql, (cSeqTarefa, cMaquina, cJob))
+        else:
+            cSql = "SELECT * FROM CLP_MACOMP WHERE SEQ_TAREFA = %s AND MAQUINA = %s"
+            cCursor.execute(cSql, (cSeqTarefa, cMaquina))
+
+        cResultados = cCursor.fetchall()
         
-        if cResultado:
+        if cResultados:
             cColunas = [desc[0] for desc in cCursor.description]
-            cLinha = dict(zip(cColunas, cResultado))
-            cLinha["APONTAMENTO_ATUAL"] = fApontamentoAtual.get(int(cMaquina), 2)
+            cLinha = dict(zip(cColunas, cResultados[0]))
+            cLinha["APONTAMENTO_ATUAL"] = fApontamentoAtual.get(int(cMaquina), inferirModoPorTelemetria(cLinha))
             return jsonify({
                 "origem": "banco",
                 "status": "sucesso",
@@ -148,7 +200,7 @@ def consultarJob():
     finally:
         if cCursor:
             try: cCursor.close()    
-            except: pass
+            except Exception: pass
 
 @app.route('/api/apontamento', methods=['POST'])
 def registrar_apontamento():
@@ -173,10 +225,10 @@ def registrar_apontamento():
         cConexao = fDbMqtt.obterConexao()
         if not cConexao:
             raise Exception("Sem conexão com o MySQL.")
+        cConexao.commit()
         cCursor = cConexao.cursor()
         cAgora = datetime.now()
 
-        # 1. Garante que a tarefa e máquina existam na AG_MTAR (usada no JOIN do TgiBootInter)
         cSqlGaranteTar = """
             INSERT INTO AG_MTAR (SEQ_TAREFA, CODTPTAR, MAQUINA, ESTADO, INIPROG)
             VALUES (%s, 1, %s, 'R', %s)
@@ -184,7 +236,6 @@ def registrar_apontamento():
         """
         cCursor.execute(cSqlGaranteTar, (cSeqTarefa, cMaquina, cAgora))
 
-        # 2. Fecha o apontamento anterior em aberto desta tarefa
         cSqlFechaAnterior = """
             UPDATE AG_MOCOR 
             SET FIM = %s, DTA = %s 
@@ -192,11 +243,9 @@ def registrar_apontamento():
         """
         cCursor.execute(cSqlFechaAnterior, (cAgora, cAgora, cSeqTarefa))
 
-        # 3. Calcula o próximo SEQ_OCORRE para esta SEQ_TAREFA
         cCursor.execute("SELECT COALESCE(MAX(SEQ_OCORRE), 0) + 1 FROM AG_MOCOR WHERE SEQ_TAREFA = %s", (cSeqTarefa,))
-        cProxSeqOcorre = cCursor.fetchone()[0]
+        cProxSeqOcorre = cCursor.fetchall()[0][0]
 
-        # 4. Insere a nova ocorrência na AG_MOCOR para o TgiBootInter capturar e publicar no MQTT
         cSqlInsertOcor = """
             INSERT INTO AG_MOCOR (SEQ_TAREFA, SEQ_OCORRE, INICIO, CODTPTAR, CODTPOCOR, CODORIGEM, DTI)
             VALUES (%s, %s, %s, 1, %s, 'M', %s)
@@ -220,7 +269,7 @@ def registrar_apontamento():
     except Exception as e:
         if cConexao:
             try: cConexao.rollback()
-            except: pass
+            except Exception: pass
         fDbMqtt.printLog(f"** Erro ao gravar apontamento na AG_MOCOR: {e}")
         return jsonify({
             "status": "erro",
@@ -230,7 +279,7 @@ def registrar_apontamento():
     finally:
         if cCursor:
             try: cCursor.close()
-            except: pass
+            except Exception: pass
 
 def rodarWaitress():
     serve(app, host='0.0.0.0', port=5000, threads=6)
@@ -240,6 +289,7 @@ def ligarServidorWeb(nBancoInstancia, nDicionarioMemoria):
     
     fDbMqtt = nBancoInstancia
     fCacheMemoria = nDicionarioMemoria
+    carregarApontamentosIniciais()
     fDbMqtt.printLog("Iniciando API com waitress na porta 5000...")
     
     cThreadWeb = threading.Thread(target=rodarWaitress, daemon=True)

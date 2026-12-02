@@ -36,14 +36,14 @@ def ao_conectar(client, userdata, flags, reason_code, properties):
     if reason_code == 0:
         topico_ocorrencias = "Tgi/BR_SP/Planta1/Ocorrencia/#"
         client.subscribe(topico_ocorrencias, qos=1)
-        print(f"📡 Conectado ao Broker! Escutando apontamentos em: [{topico_ocorrencias}]")
+        print(f"Conectado ao Broker! Escutando apontamentos em: [{topico_ocorrencias}]")
     else:
         print(f"** Falha ao conectar o Simulador no Broker MQTT. Código: {reason_code}")
 
 def ao_receber_ocorrencia(client, userdata, msg):
     try:
         texto_json = msg.payload.decode("utf-8", errors="ignore")
-        print(f"\n📥 [MQTT RAW RECEBIDO NO TÓPICO {msg.topic}]: {texto_json}")
+        print(f"\n [MQTT RAW RECEBIDO NO TÓPICO {msg.topic}]: {texto_json}")
         
         payload = json.loads(texto_json)
         id_maq = int(payload.get("maquina", 0))
@@ -56,10 +56,10 @@ def ao_receber_ocorrencia(client, userdata, msg):
             
             maq["modo_operacao"] = cod_ocor
             print("=" * 80)
-            print(f"🔔 [STATUS ALTERADO] Máquina #{id_maq} agora está em: {NOMES_MODO[cod_ocor]}")
+            print(f" [STATUS ALTERADO] Máquina #{id_maq} agora está em: {NOMES_MODO[cod_ocor]}")
             print("=" * 80 + "\n")
         else:
-            print(f"⚠️ Máquina #{id_maq} não encontrada na memória do simulador ou código inválido ({cod_ocor}).")
+            print(f" Máquina #{id_maq} não encontrada na memória do simulador ou código inválido ({cod_ocor}).")
     except Exception as e:
         print(f"** Erro ao processar comando MQTT no simulador: {e}")
 
@@ -74,7 +74,7 @@ def publicar_status(client, topico, nome_maq, modo_atual, payload_dict, exibir_l
 def simular_planta(client, maquinas_config):
     total_maq = len(maquinas_config)
     print("=" * 80)
-    print(f"🚀 INICIANDO SIMULADOR MANROLAND 700 EVO | TOTAL: {total_maq} MÁQUINA(S)")
+    print(f" INICIANDO SIMULADOR MANROLAND 700 EVO | TOTAL: {total_maq} MÁQUINA(S)")
     print("=" * 80)
 
     for seq_tarefa, id_maq in maquinas_config:
@@ -87,7 +87,7 @@ def simular_planta(client, maquinas_config):
             "nome_maq": nome_maq,
             "topico": topico,
             "os_atual": f"JOB-{10000 + id_maq}",
-            "modo_operacao": 2, # Inicia em Produção
+            "modo_operacao": 1,
             "setup_cnt": 1,
             "net_cnt": 0,
             "waste_cnt": 0,
@@ -104,7 +104,6 @@ def simular_planta(client, maquinas_config):
         ciclo += 1
         inicio_ciclo = time.time()
         
-        # Se houver mais de 10 máquinas, resume o log no terminal para não travar a tela
         log_detalhado = (total_maq <= 10)
 
         for id_maq, maq in ESTADOS_MAQUINAS.items():
@@ -169,7 +168,7 @@ def simular_planta(client, maquinas_config):
         
         if not log_detalhado:
             duracao = round((time.time() - inicio_ciclo) * 1000, 1)
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] 📦 Lote #{ciclo:04d}: {total_maq} pacotes MQTT disparados em {duracao}ms")
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] Lote #{ciclo:04d}: {total_maq} pacotes MQTT disparados em {duracao}ms")
         else:
             print("-" * 80)
 

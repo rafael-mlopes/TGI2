@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # 1. Banco de Dados MySQL
   mysql-db:
@@ -16,6 +14,12 @@ services:
     volumes:
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql
       - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "tgi_user", "-ptgi_password"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
     restart: unless-stopped
 
   # 2. Broker MQTT (Mosquitto)
@@ -42,8 +46,10 @@ services:
       - ./logs:/app/logs
       - ./config.ini:/app/config.ini
     depends_on:
-      - mysql-db
-      - mqtt-broker
+      mysql-db:
+        condition: service_healthy
+      mqtt-broker:
+        condition: service_started
     restart: unless-stopped
 
   # 4. Transceiver (Comunicação com Chão de Fábrica)
@@ -57,21 +63,33 @@ services:
       - ./logs:/app/logs
       - ./config.ini:/app/config.ini
     depends_on:
-      - mysql-db
-      - mqtt-broker
+      mysql-db:
+        condition: service_healthy
+      mqtt-broker:
+        condition: service_started
     restart: unless-stopped
 
   # 5. Simulador da Máquina (Impressora Roland)
   tgi-simulador:
-      build: .
-      container_name: tgi_simulador
-      command: python simuladorRoland700.py
-      environment:
-        - TZ=America/Sao_Paulo
-        - QTD_MAQUINAS=3   # <-- Altere aqui para 3, 10, 50 ou quantas quiser testar!
-      depends_on:
-        - mqtt-broker
-      restart: unless-stopped    
+    build: .
+    container_name: tgi_simulador
+    command: python simuladorRoland700.py
+    environment:
+      - TZ=America/Sao_Paulo
+      - QTD_MAQUINAS=3   # <-- Altere aqui para 3, 10, 50 ou quantas quiser testar!
+    depends_on:
+      - mqtt-broker
+    restart: unless-stopped
+
+  # 6. Front-end React (Servido via Nginx com proxy /api -> tgi-inter)
+  tgi-front:
+    build: ../Front_End
+    container_name: tgi_front
+    ports:
+      - "8080:80"
+    depends_on:
+      - tgi-inter
+    restart: unless-stopped
 
 volumes:
   mysql_data:

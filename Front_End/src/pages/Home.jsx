@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import MaquinaCard from '../components/MaquinaCard'
 
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
+
 function Home({ setBancoConectado }) {
   const [maquinas, setMaquinas] = useState([])
   const [carregando, setCarregando] = useState(true)
@@ -8,7 +10,7 @@ function Home({ setBancoConectado }) {
 
   const buscarEstadoMaquinas = async () => {
     try {
-      const resposta = await fetch('http://localhost:5000/api/estado-maquinas')
+      const resposta = await fetch(`${API_BASE}/api/estado-maquinas`)
       if (!resposta.ok) {
         throw new Error(`Erro HTTP: ${resposta.status}`)
       }
@@ -24,7 +26,7 @@ function Home({ setBancoConectado }) {
       }
     } catch (err) {
       setBancoConectado(false)
-      setErro('Não foi possível conectar à API na porta 5000. Verifique se o Docker está ativo.')
+      setErro('Não foi possível conectar à API. Verifique se os contêineres do Docker estão ativos.')
     } finally {
       setCarregando(false)
     }

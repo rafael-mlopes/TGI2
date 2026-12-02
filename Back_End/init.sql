@@ -345,3 +345,19 @@ CREATE INDEX AG_MTARC_EMPPEDITEMTIRAG ON AG_MTARC (EMPRESA, NUMPED, NUMITEM, NUM
 -- OBS: As chaves estrangeiras de AG_CTAR, AG_CEQP, FV_FAVOR e AG_MOS 
 -- não foram criadas aqui para evitar erros, pois as tabelas originais 
 -- não estavam no documento base.
+
+-- ==========================================
+-- ÍNDICES AUXILIARES E CARGA INICIAL (SEED)
+-- ==========================================
+CREATE INDEX CLP_MMSGRECL_CODSTR ON CLP_MMSGRECL (CODSTR);
+CREATE INDEX CLP_MACOMPH_CODSTR ON CLP_MACOMPH (CODSTR);
+
+INSERT INTO CLP_CEQP (MAQUINA, NOME, TOPLEITURA, TOPENVIO, ATIVO) VALUES
+    (1, 'Manroland 700 EVO 01', 'Tgi/BR_SP/Planta1/Rotativa/', '', 'S'),
+    (2, 'Manroland 700 EVO 02', 'Tgi/BR_SP/Planta1/Rotativa/', '', 'S'),
+    (3, 'Manroland 700 EVO 03', 'Tgi/BR_SP/Planta1/Rotativa/', '', 'S');
+
+INSERT INTO AG_MTAR (SEQ_TAREFA, CODTPTAR, MAQUINA, ESTADO, INIPROG) VALUES
+    (1, 1, 1, 'R', NOW()),
+    (2, 1, 2, 'R', NOW()),
+    (3, 1, 3, 'R', NOW());

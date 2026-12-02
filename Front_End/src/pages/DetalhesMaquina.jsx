@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
 
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
+
 function DetalhesMaquina({ bancoConectado, setBancoConectado }) {
   const { seqTarefa, maquina, job } = useParams()
   const [dados, setDados] = useState(null)
@@ -12,7 +14,7 @@ function DetalhesMaquina({ bancoConectado, setBancoConectado }) {
 
   const buscarDetalhesJob = async () => {
     try {
-      const url = `http://localhost:5000/api/consultaJob?seqTarefa=${seqTarefa}&maquina=${maquina}&job=${job}`
+      const url = `${API_BASE}/api/consultaJob?seqTarefa=${seqTarefa}&maquina=${maquina}&job=${encodeURIComponent(job)}`
       const resposta = await fetch(url)
       const json = await resposta.json()
 
@@ -45,7 +47,7 @@ function DetalhesMaquina({ bancoConectado, setBancoConectado }) {
     setEnviandoApontamento(true)
     setMensagemFeedback('Gravando ocorrência...')
     try {
-      const resposta = await fetch('http://localhost:5000/api/apontamento', {
+      const resposta = await fetch(`${API_BASE}/api/apontamento`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -58,14 +60,14 @@ function DetalhesMaquina({ bancoConectado, setBancoConectado }) {
       setBancoConectado(Boolean(json.bancoConectado))
 
       if (resposta.ok && json.status === 'sucesso') {
-        setMensagemFeedback(`✅ ${json.mensagem} (Aguarde ~5s)`)
+        setMensagemFeedback(`${json.mensagem} (Aguarde ~5s)`)
         buscarDetalhesJob()
       } else {
-        setMensagemFeedback(`⚠️ ${json.mensagem}`)
+        setMensagemFeedback(`${json.mensagem}`)
       }
     } catch (err) {
       setBancoConectado(false)
-      setMensagemFeedback('❌ Sem conexão com o banco de dados. Operando apenas como visualizador.')
+      setMensagemFeedback('Sem conexão com o banco de dados. Operando apenas como visualizador.')
     } finally {
       setEnviandoApontamento(false)
     }
@@ -121,7 +123,7 @@ function DetalhesMaquina({ bancoConectado, setBancoConectado }) {
           <h3> Terminal de Apontamento de Ocorrências </h3>
           {!bancoConectado && (
             <span className="status-badge status-stop">
-              ⚠️ Banco Offline: Modo Somente Visualização
+              Banco Offline: Modo Somente Visualização
             </span>
           )}
         </div>

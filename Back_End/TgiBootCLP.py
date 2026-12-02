@@ -4,6 +4,7 @@ import os
 import sys
 import time
 import random
+import threading
 from datetime import datetime, timedelta
 from LibDB import GerenciadorBanco
 
@@ -20,7 +21,10 @@ class TransceiverMqttPlanta:
         self.fChaveInt: int = random.randint(1, 999999) 
         self.fDirProjeto: str = os.path.dirname(os.path.abspath(__file__))   
         self.fUltimaMsgTempo = None
-        self.fUltimoDelete = datetime.now()  
+        self.fUltimoDelete = datetime.now()
+        self.fUltimoReloadMaquinas = datetime.now()
+        self.fLockCodstr = threading.Lock()
+        self.fSeqCodstr = 0
         cNomeSistema = os.path.splitext(os.path.basename(__file__))[0].capitalize()      
         
         self.db = GerenciadorBanco(
@@ -38,11 +42,19 @@ class TransceiverMqttPlanta:
         cIdUnico = f"TgiReceptor_{random.randint(10000,99999)}"
             
         self.fClient = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=cIdUnico, protocol=mqtt.MQTTv311)                        
-        self.fClient.username_pw_set(self.fUsuarioMqtt, self.fSenhaMqtt)
+        if self.fUsuarioMqtt:
+            self.fClient.username_pw_set(self.fUsuarioMqtt, self.fSenhaMqtt)
         
         self.fClient.on_message = self.on_message
         self.fClient.on_disconnect = self.on_disconnect
         self.fClient.on_connect = self.on_connect
+
+    def gerarCodstr(self, nData: datetime = None) -> str:
+        cData = nData or datetime.now()
+        with self.fLockCodstr:
+            cSeq = self.fSeqCodstr
+            self.fSeqCodstr = (self.fSeqCodstr + 1) % 1000
+        return f"{cData.strftime('%Y%m%d%H%M%S')}{cData.strftime('%f')[:3]}{cSeq:03d}"
         
     def on_connect(self, client, userdata, flags, reason_code, properties):
         if reason_code == 0:
@@ -57,7 +69,6 @@ class TransceiverMqttPlanta:
             cTopicoRecebido = msg.topic
             partesTopico = cTopicoRecebido.split("/")
             
-            # Ignora mensagens de comando/ocorrência (que não são pacotes jobRunData das máquinas)
             if len(partesTopico) < 7 or partesTopico[-1] != "jobRunData":
                 return
 
@@ -69,8 +80,8 @@ class TransceiverMqttPlanta:
             
             cDti = datetime.now()
             self.fUltimaMsgTempo = cDti
-            cCodstr = cDti.strftime("%Y%m%d%H%M%S") + cDti.strftime("%f")[:3]
-            cJsonRecebido = msg.payload.decode()                        
+            cCodstr = self.gerarCodstr(cDti)
+            cJsonRecebido = msg.payload.decode("utf-8", errors="ignore")                        
             cIdMsg = msg.mid
             cAgora = datetime.now()                        
             cDeletar = False
@@ -88,7 +99,7 @@ class TransceiverMqttPlanta:
     def on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties):    
         if reason_code != 0:
             cDtiQueda = datetime.now()
-            cCodstrQueda = cDtiQueda.strftime("%Y%m%d%H%M%S") + cDtiQueda.strftime("%f")[:3]            
+            cCodstrQueda = self.gerarCodstr(cDtiQueda)            
             cErroMsg = f"Conexão perdida com o Broker MQTT. Código: {reason_code}"
             self.db.printLog(f"\n {cErroMsg}. O Paho tentará reconectar sozinho...")
             self.db.registraLog(cCodstrQueda, "** ERRO REDE", cErroMsg, 9, cDtiQueda)  
@@ -134,13 +145,14 @@ class TransceiverMqttPlanta:
         self.db.printLog(f"=== INICIANDO TgiBootCLP - DATA: {datetime.now().strftime('%d/%m/%Y')} - VERSÃO MYSQL ===")
         self.db.printLog("=" * 60)
         
-        self.fMaquinasAtivas = self.db.verificaMaquinasAtivas()
+        self.fMaquinasAtivas = self.db.verificaMaquinasAtivas() or set()
+        self.fUltimoReloadMaquinas = datetime.now()
               
         try:    
             self.fClient.connect(self.fBroker, self.fPort)
             
             cDtiInicio = datetime.now()
-            cCodstrInicio = cDtiInicio.strftime("%Y%m%d%H%M%S") + cDtiInicio.strftime("%f")[:3]
+            cCodstrInicio = self.gerarCodstr(cDtiInicio)
             self.db.registraLog(cCodstrInicio, "INFO", "Leitor MQTT conectado ao Broker e iniciado com sucesso.", 1, cDtiInicio)
             
             self.db.printLog("Aguardando mensagens e enviando para o MySQL...")
@@ -156,6 +168,14 @@ class TransceiverMqttPlanta:
                   
             while datetime.now() < cHoraParada:
                 cAgora = datetime.now()
+                
+                if (cAgora - self.fUltimoReloadMaquinas).total_seconds() >= 60:
+                    cNovasMaquinas = self.db.verificaMaquinasAtivas(nLogar=False)
+                    if cNovasMaquinas is not None and cNovasMaquinas != self.fMaquinasAtivas:
+                        self.fMaquinasAtivas = cNovasMaquinas
+                        cListaFormatada = ", ".join(sorted(self.fMaquinasAtivas, key=lambda x: int(x) if x.isdigit() else x))
+                        self.db.printLog(f"Cache de Máquinas recarregado automaticamente: {len(self.fMaquinasAtivas)} ativa(s). [IDs: {cListaFormatada}]")
+                    self.fUltimoReloadMaquinas = cAgora
                 
                 if not self.fClient.is_connected():
                     self.db.printLog("Aviso: Conexão MQTT perdida! O paho está tentando reconectar...")
@@ -206,7 +226,7 @@ class TransceiverMqttPlanta:
             if cErrosConsecutivos < 3:                    
                 self.db.printLog("Tempo esgotado! Encerrando rotina para liberar o semáforo.")    
                 cDtFim = datetime.now()
-                cCodstrFim = cDtFim.strftime("%Y%m%d%H%M%S") + cDtFim.strftime("%f")[:3]
+                cCodstrFim = self.gerarCodstr(cDtFim)
                 self.db.registraLog(cCodstrFim, "INFO", f"Janela de {self.fTempoSemaforo} min concluída. Liberando semáforo.", 1, cDtFim)       
         
         except KeyboardInterrupt:
@@ -215,7 +235,7 @@ class TransceiverMqttPlanta:
         except Exception as e:
             self.db.printLog(f"** ERRO Falha fatal ao conectar no Broker MQTT: {e}")
             fDtiErro = datetime.now()
-            fCodstrErro = fDtiErro.strftime("%Y%m%d%H%M%S") + fDtiErro.strftime("%f")[:3]
+            fCodstrErro = self.gerarCodstr(fDtiErro)
             self.db.registraLog(fCodstrErro, "** ERRO MQTT", f"Falha na conexão inicial: {str(e)}", 9, fDtiErro)
         finally:
             self.fClient.loop_stop()
