@@ -126,8 +126,8 @@ docker compose down -v
 
 ## 👥 Equipe
 
-- **Rafael Mendes Martins Lopes** — [LinkedIn](#) · [GitHub](#)
-- **Pietro Danton Silveira** — [LinkedIn](#) · [GitHub](#)
-- **Vinicius Tadeu Silva dos Santos** — [LinkedIn](#) · [GitHub](#)
+- **Rafael Mendes Martins Lopes** — [LinkedIn](https://linkedin.com/in/rafaelmendeslopes) · [GitHub](https://github.com/rafael-mlopes)
+- **Pietro Danton Silveira** — [LinkedIn](https://linkedin.com/in/pietro-danton) · [GitHub](https://github.com/PietroDS1)
+- **Vinicius Tadeu Silva dos Santos** — [LinkedIn](#) · [GitHub](https://github.com/vinni7g)
 
 **Orientação:** Prof. Alexandre Miccheleti Lucena — Universidade Cruzeiro do Sul (Unicsul)
