@@ -1,13 +1,29 @@
-# Ignorar arquivos de log gerados dinamicamente
+# Logs
 logs/
 *.log
-*.txt
-!requirements.txt
 
-# Ignorar caches do Python
+# Python e ambientes virtuais
 __pycache__/
-*.pyc
+*.py[cod]
+.venv/
+venv/
+env/
 
-# Ignorar arquivos de ambiente ou sistema operacionais do Mac/Windows
+# Builds do PyInstaller (executável do simulador)
+build/
+*.spec
+*.exe
+
+# Front-end (Node / React / Vite)
+node_modules/
+dist/
+.vite/
+
+# Variáveis de ambiente e editor
+.env
+.env.local
+.vscode/
+
+# Sistema operacional
 .DS_Store
 Thumbs.db
