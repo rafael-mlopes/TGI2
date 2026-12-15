@@ -8,7 +8,8 @@
 
 Arquitetura **End-to-End (E2E)** conteinerizada para **telemetria industrial em tempo real e apontamento bidirecional de produção**, conectando equipamentos de chão de fábrica (OT) a estruturas de sistemas ERP (TI) via protocolo **MQTT**.
 
-> **Trabalho de Graduação Interdisciplinar II (TGI II)** — Ciência da Computação, Universidade Cruzeiro do Sul (2026).
+> **Trabalho de Graduação Interdisciplinar II (TGI II)** — Ciência da Computação, Universidade Cruzeiro do Sul (2026).  
+> 📄 [**Artigo Completo (PDF)**](docs/Full_Paper_TGI2_78.pdf) · 🖼️ [**Banner da Apresentação (PDF)**](docs/Banner_TGI_2_Grupo_78.pdf)
 
 ---
 
@@ -79,8 +80,8 @@ Os testes foram conduzidos em ambiente conteinerizado variando o modo de operaç
 Clone o repositório e execute na pasta onde está o `docker-compose.yml`:
 
 ```bash
-git clone https://github.com/SEU-USUARIO/SEU-REPOSITORIO.git
-cd SEU-REPOSITORIO/Back_End
+git clone [https://github.com/rafael-mlopes/TGI2.git](https://github.com/rafael-mlopes/TGI2.git)
+cd TGI2/Back_End
 docker compose up -d --build
 ```
 
